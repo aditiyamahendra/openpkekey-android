@@ -1,0 +1,25 @@
+{
+  "VsCodeTaskButtons.showCounter": false,
+  "VsCodeTaskButtons.tasks": [
+    {
+      "label": "$(tools) Build APK",
+      "task": "android-build",
+      "tooltip": "Compile debug APK with Gradle"
+    },
+    {
+      "label": "$(zap) Flash & Run",
+      "task": "android-flash-run",
+      "tooltip": "Install APK over ADB and launch OpenPKE Key"
+    },
+    {
+      "label": "$(device-mobile) Mirror",
+      "task": "android-scrcpy",
+      "tooltip": "Open scrcpy phone mirror window"
+    },
+    {
+      "label": "$(terminal) Logcat",
+      "task": "android-logcat",
+      "tooltip": "Stream OpenPKE and crash logs"
+    }
+  ]
+}

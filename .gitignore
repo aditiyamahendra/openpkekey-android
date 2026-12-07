@@ -1,0 +1,20 @@
+# Gradle & build outputs
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Machine-specific SDK path
+local.properties
+
+# Android Studio / IntelliJ leftovers (keep .vscode/ for Task Buttons)
+.idea/
+*.iml
+
+# OS & logs
+.DS_Store
+*.log

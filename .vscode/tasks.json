@@ -1,0 +1,32 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "android-build",
+      "type": "shell",
+      "command": "./gradlew assembleDebug",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "android-flash-run",
+      "type": "shell",
+      "command": "./gradlew installDebug && adb shell am start -n com.openpke.key/.MainActivity",
+      "problemMatcher": []
+    },
+    {
+      "label": "android-scrcpy",
+      "type": "shell",
+      "command": "scrcpy --always-on-top",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "android-logcat",
+      "type": "shell",
+      "command": "adb logcat -v time OpenPKE:* AndroidRuntime:E *:S",
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}

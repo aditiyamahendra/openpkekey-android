@@ -11,7 +11,8 @@
     {
       "label": "android-flash-run",
       "type": "shell",
-      "command": "./gradlew installDebug && adb shell am start -n com.openpke.key/.MainActivity",
+      "command": "./gradlew assembleDebug && adb push app/build/outputs/apk/debug/app-debug.apk /sdcard/Download/openpke-debug.apk && adb shell \"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/openpke-debug.apk >/dev/null && ID=\\$(content query --uri content://media/external/file --projection _id --where \\\"_display_name='openpke-debug.apk'\\\" | grep -o '_id=[0-9]*' | head -n1 | cut -d= -f2) && am start -a android.intent.action.VIEW -d content://media/external/file/\\$ID -t application/vnd.android.package-archive -f 1\"",
+      // "command": "./gradlew installDebug && adb shell am start -n com.openpke.key/.MainActivity",
       "problemMatcher": []
     },
     {

@@ -1,6 +1,10 @@
 package com.openpke.key.data
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import com.openpke.key.ble.OpenPkePairer
+import com.openpke.key.permissions.PermissionHelper
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,13 +27,30 @@ object KeyRepository {
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
-        prefs = context.applicationContext.getSharedPreferences("openpke_prefs", Context.MODE_PRIVATE)
+        val appContext = context.applicationContext
+        prefs = appContext.getSharedPreferences("openpke_prefs", Context.MODE_PRIVATE)
         _uiState.value = KeyUiState(
             isPaired = prefs.getBoolean("is_paired", false),
             pairedAddress = prefs.getString("paired_address", null),
             keyEnabled = prefs.getBoolean("key_enabled", true),
             fastModeEnabled = prefs.getBoolean("fast_mode", false)
         )
+        syncFromSystemBonds(appContext)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun syncFromSystemBonds(context: Context) {
+        if (!::prefs.isInitialized || _uiState.value.isPaired) return
+        if (!PermissionHelper.hasCoreBlePermissions(context)) return
+
+        val existingBond = runCatching {
+            context.getSystemService(BluetoothManager::class.java)
+                ?.adapter
+                ?.bondedDevices
+                ?.firstOrNull { it.name == OpenPkePairer.TARGET_DEVICE_NAME }
+        }.getOrNull() ?: return
+
+        markPaired(existingBond.address)
     }
 
     fun markPaired(address: String) {

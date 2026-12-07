@@ -41,6 +41,8 @@ class BleKeyService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.openpke.key.action.START"
         const val ACTION_STOP = "com.openpke.key.action.STOP"
+        const val ACTION_TOGGLE_PAUSE = "com.openpke.key.action.TOGGLE_PAUSE"
+        const val ACTION_TOGGLE_MODE = "com.openpke.key.action.TOGGLE_MODE"
 
         fun start(context: Context) {
             if (!PermissionHelper.hasCoreBlePermissions(context)) return
@@ -65,14 +67,14 @@ class BleKeyService : Service() {
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
             isAdvertising = true
-            val modeText = if (settingsInEffect.mode == AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY) {
-                "Fast (~100 ms)"
-            } else {
-                "Eco (~250 ms)"
-            }
+            val isInstant = settingsInEffect.mode == AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            val modeText = if (isInstant) "Instant Unlock" else "Battery Saver"
             Log.i(TAG, "RPA Beacon started: $modeText")
-            KeyRepository.updateBeaconStatus(isActive = true, statusMessage = "Broadcasting • $modeText")
-            updateNotification("Digital Key Active • $modeText")
+            KeyRepository.updateBeaconStatus(isActive = true, statusMessage = modeText)
+            updateNotification(
+                title = "Digital Key Active",
+                subtext = if (isInstant) "Instant unlock ready on approach" else "Ready for hands-free unlock"
+            )
         }
 
         override fun onStartFailure(errorCode: Int) {
@@ -85,7 +87,7 @@ class BleKeyService : Service() {
             }
             Log.e(TAG, "RPA Beacon failed: $reason")
             KeyRepository.updateBeaconStatus(isActive = false, statusMessage = "Error: $reason")
-            updateNotification("Key Paused • $reason")
+            updateNotification(title = "Digital Key Paused", subtext = reason)
         }
     }
 
@@ -93,11 +95,16 @@ class BleKeyService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
-                BluetoothAdapter.STATE_ON -> restartAdvertising()
+                BluetoothAdapter.STATE_ON -> {
+                    if (KeyRepository.uiState.value.keyEnabled) restartAdvertising()
+                }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     isAdvertising = false
                     KeyRepository.updateBeaconStatus(isActive = false, statusMessage = "Bluetooth Off")
-                    updateNotification("Key Paused • Turn on Bluetooth")
+                    updateNotification(
+                        title = "Digital Key Waiting",
+                        subtext = "Turn on Bluetooth to enable hands-free unlock"
+                    )
                 }
             }
         }
@@ -118,17 +125,44 @@ class BleKeyService : Service() {
                 .map { it.fastModeEnabled }
                 .distinctUntilChanged()
                 .collect {
-                    if (isAdvertising) restartAdvertising()
+                    if (isAdvertising && KeyRepository.uiState.value.keyEnabled) {
+                        restartAdvertising()
+                    }
                 }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopAdvertising()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopAdvertising()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE_PAUSE -> {
+                val nextEnabled = !KeyRepository.uiState.value.keyEnabled
+                KeyRepository.setKeyEnabled(nextEnabled)
+                if (nextEnabled) {
+                    restartAdvertising()
+                } else {
+                    stopAdvertising()
+                    updateNotification(
+                        title = "Digital Key Paused",
+                        subtext = "Vehicle will stay locked until resumed"
+                    )
+                }
+                return START_STICKY
+            }
+            ACTION_TOGGLE_MODE -> {
+                val nextFast = !KeyRepository.uiState.value.fastModeEnabled
+                KeyRepository.setFastMode(nextFast)
+                if (!KeyRepository.uiState.value.keyEnabled) {
+                    KeyRepository.setKeyEnabled(true)
+                }
+                restartAdvertising()
+                return START_STICKY
+            }
         }
 
         if (!PermissionHelper.hasCoreBlePermissions(this)) {
@@ -136,7 +170,10 @@ class BleKeyService : Service() {
             return START_NOT_STICKY
         }
 
-        val notification = buildNotification("Starting OpenPKE Digital Key...")
+        val notification = buildNotification(
+            title = "Digital Key Active",
+            subtext = "Ready for hands-free unlock"
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -147,7 +184,15 @@ class BleKeyService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        restartAdvertising()
+        if (KeyRepository.uiState.value.keyEnabled) {
+            restartAdvertising()
+        } else {
+            stopAdvertising()
+            updateNotification(
+                title = "Digital Key Paused",
+                subtext = "Vehicle will stay locked until resumed"
+            )
+        }
         return START_STICKY
     }
 
@@ -158,7 +203,10 @@ class BleKeyService : Service() {
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter
         if (adapter == null || !adapter.isEnabled) {
             KeyRepository.updateBeaconStatus(isActive = false, statusMessage = "Bluetooth Off")
-            updateNotification("Key Paused • Bluetooth is off")
+            updateNotification(
+                title = "Digital Key Waiting",
+                subtext = "Turn on Bluetooth to enable hands-free unlock"
+            )
             return
         }
 
@@ -210,27 +258,49 @@ class BleKeyService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun buildNotification(contentText: String): Notification {
+    private fun buildNotification(title: String, subtext: String): Notification {
+        val state = KeyRepository.uiState.value
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
+
+        val pauseResumeIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, BleKeyService::class.java).apply { action = ACTION_TOGGLE_PAUSE },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val toggleModeIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, BleKeyService::class.java).apply { action = ACTION_TOGGLE_MODE },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val pauseLabel = if (state.keyEnabled) "Pause Key" else "Resume Key"
+        val modeLabel = if (state.fastModeEnabled) "Battery Saver" else "Instant Unlock"
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("OpenPKE Key")
-            .setContentText(contentText)
+            .setContentTitle(title)
+            .setContentText(subtext)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent)
+            .addAction(0, pauseLabel, pauseResumeIntent)
+            .addAction(0, modeLabel, toggleModeIntent)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
-    private fun updateNotification(contentText: String) {
+    private fun updateNotification(title: String, subtext: String) {
         getSystemService(NotificationManager::class.java).notify(
             NOTIFICATION_ID,
-            buildNotification(contentText)
+            buildNotification(title, subtext)
         )
     }
 

@@ -28,6 +28,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,10 +43,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Check
@@ -245,11 +245,10 @@ fun KeyDashboardScreen() {
             .background(ObsidianBg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. TOP HEADER
+        // 1. Top Header ("OpenPKE Key" + "Paired • Ready")
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -269,10 +268,12 @@ fun KeyDashboardScreen() {
             )
         }
 
-        // 2. HERO KEY STAGE
+        // 2. Hero Key Card — expands cleanly on tall screens
         HeroKeyStage(
             state = effectiveState,
-            modifier = Modifier.weight(1f, fill = true),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
             onMasterTap = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 when (effectiveState) {
@@ -299,7 +300,7 @@ fun KeyDashboardScreen() {
             }
         )
 
-        // 3. RESPONSE MODE SELECTOR
+        // 3. Cadence Selector ("Battery Saver" / "Instant Unlock")
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = CockpitSurface,
@@ -307,7 +308,10 @@ fun KeyDashboardScreen() {
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
+                    .padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ResponseModeCard(
@@ -315,7 +319,9 @@ fun KeyDashboardScreen() {
                     subtitle = "Standard walk-up response",
                     selected = !uiState.fastModeEnabled,
                     accentColor = EcoEmerald,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         KeyRepository.setFastMode(false)
@@ -327,10 +333,12 @@ fun KeyDashboardScreen() {
                 )
                 ResponseModeCard(
                     title = "Instant Unlock",
-                    subtitle = "Fastest response on approach",
+                    subtitle = "Fastest approach response",
                     selected = uiState.fastModeEnabled,
                     accentColor = FastSky,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         KeyRepository.setFastMode(true)
@@ -343,7 +351,7 @@ fun KeyDashboardScreen() {
             }
         }
 
-        // 4. AUTO-COLLAPSING PRE-FLIGHT HEALTH BANNER
+        // 4. Pre-Flight Permission Banner
         PreflightHealthBanner(
             hasPermissions = hasPermissions,
             batteryExempt = batteryExempt,
@@ -355,10 +363,12 @@ fun KeyDashboardScreen() {
             }
         )
 
-        // 5. BOTTOM ACTION DOCK
+        // 5. Bottom Action Row — sits cleanly above the gesture pill
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DockActionButton(
                 label = "Pair Vehicle Key",
@@ -583,19 +593,19 @@ private fun HeroKeyStage(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 26.dp),
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
-                modifier = Modifier.size(196.dp),
+                modifier = Modifier.size(164.dp),
                 contentAlignment = Alignment.Center
             ) {
                 // Static outer guide ring
                 Box(
                     modifier = Modifier
-                        .size(188.dp)
+                        .size(158.dp)
                         .clip(CircleShape)
                         .border(1.dp, accent.copy(alpha = 0.28f), CircleShape)
                 )
@@ -718,7 +728,12 @@ private fun ResponseModeCard(
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

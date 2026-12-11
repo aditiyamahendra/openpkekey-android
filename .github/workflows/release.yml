@@ -1,0 +1,75 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests & build release APK
+        run: ./gradlew testDebugUnitTest assembleRelease
+
+      - name: Sign & verify APK
+        env:
+          OPENPKE_KEYSTORE_BASE64: ${{ secrets.OPENPKE_KEYSTORE_BASE64 }}
+          OPENPKE_KEYSTORE_PASSWORD: ${{ secrets.OPENPKE_KEYSTORE_PASSWORD }}
+          OPENPKE_KEY_ALIAS: ${{ secrets.OPENPKE_KEY_ALIAS }}
+          OPENPKE_KEY_PASSWORD: ${{ secrets.OPENPKE_KEY_PASSWORD }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION=$(grep 'versionName' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
+            TAG="v${VERSION}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+
+          echo "$OPENPKE_KEYSTORE_BASE64" | base64 -d > keystore.jks
+          trap 'rm -f keystore.jks' EXIT
+
+          mkdir -p release
+          OUT_APK="release/OpenPKE-Key-${TAG}.apk"
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+
+          "$APKSIGNER" sign \
+            --ks keystore.jks \
+            --ks-key-alias "$OPENPKE_KEY_ALIAS" \
+            --ks-pass env:OPENPKE_KEYSTORE_PASSWORD \
+            --key-pass env:OPENPKE_KEY_PASSWORD \
+            --out "$OUT_APK" \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+
+          "$APKSIGNER" verify --print-certs "$OUT_APK"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_PATH="release/OpenPKE-Key-${RELEASE_TAG}.apk"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$APK_PATH" \
+              --title "OpenPKE Key ${RELEASE_TAG}" \
+              --generate-notes
+          fi

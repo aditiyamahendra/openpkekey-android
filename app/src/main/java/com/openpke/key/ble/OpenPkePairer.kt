@@ -52,6 +52,7 @@ class OpenPkePairer(
     companion object {
         private const val TAG = "OpenPKE"
         const val TARGET_DEVICE_NAME = "OpenPKE Tracker"
+        const val OPERATIONAL_DEVICE_NAME = "OpenPKE-Keyless"
         val HEART_RATE_UUID: ParcelUuid =
             ParcelUuid.fromString("0000180D-0000-1000-8000-00805F9B34FB")
         private const val SCAN_TIMEOUT_MS = 30_000L
@@ -76,10 +77,11 @@ class OpenPkePairer(
         }
 
         activeJob?.cancel()
+        OpenPkeGattClient.setPairingActive(true)
         activeJob = scope.launch {
             try {
                 val cachedBond = btAdapter.bondedDevices.firstOrNull {
-                    it.name == TARGET_DEVICE_NAME
+                    it.name == TARGET_DEVICE_NAME || it.name == OPERATIONAL_DEVICE_NAME
                 }
                 if (cachedBond != null) {
                     Log.i(TAG, "Evicting stale Android bond for ${cachedBond.address}")
@@ -114,6 +116,8 @@ class OpenPkePairer(
                 if (bonded) {
                     delay(400) // Allow ESP32-C3 NVS flash commit before closing ACL link
                     closeGatt()
+                    OpenPkeGattClient.clearRePairFlag()
+                    OpenPkeGattClient.setPairingActive(false)
                     onPairedCallback(targetDevice.address)
                     _state.value = PairingState.Success(targetDevice.address)
                     Log.i(TAG, "IRK pairing complete with ${targetDevice.address}")
@@ -123,9 +127,11 @@ class OpenPkePairer(
                 }
             } catch (_: CancellationException) {
                 closeGatt()
+                OpenPkeGattClient.setPairingActive(false)
                 _state.value = PairingState.Idle
             } catch (e: Exception) {
                 closeGatt()
+                OpenPkeGattClient.setPairingActive(false)
                 Log.e(TAG, "Pairing error", e)
                 _state.value = PairingState.Error(e.message ?: "Unexpected BLE error")
             }
@@ -135,6 +141,7 @@ class OpenPkePairer(
     fun cancel() {
         activeJob?.cancel()
         closeGatt()
+        OpenPkeGattClient.setPairingActive(false)
         _state.value = PairingState.Idle
     }
 

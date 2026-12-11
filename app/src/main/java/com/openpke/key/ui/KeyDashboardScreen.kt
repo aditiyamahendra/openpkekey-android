@@ -28,13 +28,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyOff
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
@@ -87,6 +88,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -95,7 +97,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.openpke.key.R
 import com.openpke.key.ble.BleKeyService
+import com.openpke.key.ble.OpenPkeGattClient
 import com.openpke.key.ble.OpenPkePairer
 import com.openpke.key.ble.PairingState
 import com.openpke.key.data.KeyRepository
@@ -155,6 +159,7 @@ fun KeyDashboardScreen() {
         mutableStateOf(isBluetoothEnabled(context))
     }
     var showPairSheet by remember { mutableStateOf(false) }
+    var showRangeSheet by remember { mutableStateOf(false) }
 
     val pairer = remember {
         OpenPkePairer(context) { pairedAddress ->
@@ -179,7 +184,7 @@ fun KeyDashboardScreen() {
         batteryExempt = PermissionHelper.isBatteryOptimizationIgnored(context)
     }
 
-    // Re-check permissions & battery state on resume
+    // Re-check permissions & battery exemption on resume (no active GATT on dashboard)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -189,7 +194,9 @@ fun KeyDashboardScreen() {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     // Live Bluetooth adapter state listener
@@ -226,7 +233,7 @@ fun KeyDashboardScreen() {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             delay(850)
             showPairSheet = false
-            Toast.makeText(context, "Vehicle key paired & active", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.toast_key_paired), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -248,27 +255,40 @@ fun KeyDashboardScreen() {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Top Header ("OpenPKE Key" + "Paired • Ready")
+        // 1. Top Header ("OpenPKE Key" + EN/ID Toggle + Status Pill)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "OpenPKE Key",
-                fontSize = 21.sp,
+                text = stringResource(R.string.app_name),
+                fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.4).sp,
                 color = TextPrimary
             )
 
-            HeaderStatusPill(
-                state = effectiveState,
-                needsAttention = needsAttention
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LanguagePillToggle(
+                    selectedLang = uiState.appLanguage,
+                    onSelectLang = { lang ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        KeyRepository.setAppLanguage(context, lang)
+                    }
+                )
+
+                HeaderStatusPill(
+                    state = effectiveState,
+                    needsAttention = needsAttention
+                )
+            }
         }
 
-        // 2. Hero Key Card — expands cleanly on tall screens
+        // 2. Hero Key Card — purely passive key status and kill-switch
         HeroKeyStage(
             state = effectiveState,
             modifier = Modifier
@@ -286,12 +306,20 @@ fun KeyDashboardScreen() {
                     HeroVisualState.PAUSED -> {
                         KeyRepository.setKeyEnabled(true)
                         BleKeyService.start(context)
-                        Toast.makeText(context, "Digital key active", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_key_active),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                     HeroVisualState.SAVER, HeroVisualState.INSTANT -> {
                         KeyRepository.setKeyEnabled(false)
                         BleKeyService.stop(context)
-                        Toast.makeText(context, "Digital key paused", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_key_paused),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             },
@@ -315,8 +343,8 @@ fun KeyDashboardScreen() {
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ResponseModeCard(
-                    title = "Battery Saver",
-                    subtitle = "Standard walk-up response",
+                    title = stringResource(R.string.mode_saver_title),
+                    subtitle = stringResource(R.string.mode_saver_sub),
                     selected = !uiState.fastModeEnabled,
                     accentColor = EcoEmerald,
                     modifier = Modifier
@@ -332,8 +360,8 @@ fun KeyDashboardScreen() {
                     }
                 )
                 ResponseModeCard(
-                    title = "Instant Unlock",
-                    subtitle = "Fastest approach response",
+                    title = stringResource(R.string.mode_instant_title),
+                    subtitle = stringResource(R.string.mode_instant_sub),
                     selected = uiState.fastModeEnabled,
                     accentColor = FastSky,
                     modifier = Modifier
@@ -363,15 +391,23 @@ fun KeyDashboardScreen() {
             }
         )
 
-        // 5. Bottom Action Row — sits cleanly above the gesture pill
+        // 5. Bottom Action Row — Range, Pair Key, Wi-Fi
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DockActionButton(
-                label = "Pair Vehicle Key",
+                label = stringResource(R.string.dock_range),
+                icon = Icons.Rounded.Tune,
+                iconTint = EcoEmerald,
+                modifier = Modifier.weight(1f),
+                onClick = { showRangeSheet = true }
+            )
+
+            DockActionButton(
+                label = stringResource(R.string.dock_pair),
                 icon = Icons.Rounded.Key,
                 iconTint = EcoEmerald,
                 modifier = Modifier.weight(1f),
@@ -379,7 +415,7 @@ fun KeyDashboardScreen() {
             )
 
             DockActionButton(
-                label = "Wi-Fi Control",
+                label = stringResource(R.string.dock_wifi),
                 icon = Icons.Rounded.Wifi,
                 iconTint = FastSky,
                 modifier = Modifier.weight(1f),
@@ -433,6 +469,70 @@ fun KeyDashboardScreen() {
             )
         }
     }
+
+    // MODAL BOTTOM SHEET: PROXIMITY SENSITIVITY (GATT connects only while this sheet is open)
+    if (showRangeSheet) {
+        val telemetry by OpenPkeGattClient.telemetry.collectAsState()
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showRangeSheet = false },
+            sheetState = sheetState,
+            containerColor = SheetSurface,
+            contentColor = TextPrimary,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 8.dp)
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF334155))
+                )
+            }
+        ) {
+            ProximitySensitivitySheetContent(
+                telemetry = telemetry,
+                onClose = { showRangeSheet = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LanguagePillToggle(
+    selectedLang: String,
+    onSelectLang: (String) -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = CockpitSurface,
+        border = BorderStroke(1.dp, CockpitBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("en" to "EN", "in" to "ID").forEach { (code, label) ->
+                val active = selectedLang == code
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (active) EcoEmerald.copy(alpha = 0.22f) else Color.Transparent)
+                        .clickable { if (!active) onSelectLang(code) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) EcoEmerald else TextMuted
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -445,37 +545,37 @@ private fun HeaderStatusPill(
             FaultRed.copy(alpha = 0.14f),
             FaultRed.copy(alpha = 0.38f),
             FaultRed,
-            "Bluetooth Off"
+            stringResource(R.string.status_bt_off)
         )
         state == HeroVisualState.PAUSED -> Quadruple(
             PausedAmber.copy(alpha = 0.14f),
             PausedAmber.copy(alpha = 0.35f),
             PausedAmber,
-            "Key Paused"
+            stringResource(R.string.status_paused)
         )
         state == HeroVisualState.UNPAIRED -> Quadruple(
             PausedAmber.copy(alpha = 0.14f),
             PausedAmber.copy(alpha = 0.35f),
             PausedAmber,
-            "Setup Needed"
+            stringResource(R.string.status_setup_needed)
         )
         needsAttention -> Quadruple(
             PausedAmber.copy(alpha = 0.14f),
             PausedAmber.copy(alpha = 0.35f),
             PausedAmber,
-            "Attention Needed"
+            stringResource(R.string.status_attention)
         )
         state == HeroVisualState.INSTANT -> Quadruple(
             FastSky.copy(alpha = 0.14f),
             FastSky.copy(alpha = 0.35f),
             FastSky,
-            "Paired • Ready"
+            stringResource(R.string.status_paired_ready)
         )
         else -> Quadruple(
             EcoEmerald.copy(alpha = 0.14f),
             EcoEmerald.copy(alpha = 0.35f),
             EcoEmerald,
-            "Paired • Ready"
+            stringResource(R.string.status_paired_ready)
         )
     }
 
@@ -544,36 +644,36 @@ private fun HeroKeyStage(
             EcoEmerald,
             Color(0xFF1B2332),
             Color(0xFF10151F),
-            "Digital Key Active",
-            "Walk up to your vehicle to unlock"
+            stringResource(R.string.hero_saver_title),
+            stringResource(R.string.hero_saver_sub)
         )
         HeroVisualState.INSTANT -> Quintuple(
             FastSky,
             Color(0xFF1B2332),
             Color(0xFF10151F),
-            "Instant Unlock Active",
-            "Fastest response as you approach"
+            stringResource(R.string.hero_instant_title),
+            stringResource(R.string.hero_instant_sub)
         )
         HeroVisualState.PAUSED -> Quintuple(
             PausedAmber,
             Color(0xFF231E15),
             Color(0xFF14110C),
-            "Key Paused",
-            "Vehicle will stay locked • Tap to resume"
+            stringResource(R.string.hero_paused_title),
+            stringResource(R.string.hero_paused_sub)
         )
         HeroVisualState.UNPAIRED -> Quintuple(
             PausedAmber,
             Color(0xFF231E15),
             Color(0xFF14110C),
-            "No Vehicle Paired",
-            "Tap below to pair your vehicle key"
+            stringResource(R.string.hero_unpaired_title),
+            stringResource(R.string.hero_unpaired_sub)
         )
         HeroVisualState.BT_OFF -> Quintuple(
             FaultRed,
             Color(0xFF261418),
             Color(0xFF150B0D),
-            "Bluetooth is Off",
-            "Turn on Bluetooth to use your digital key"
+            stringResource(R.string.hero_bt_off_title),
+            stringResource(R.string.hero_bt_off_sub)
         )
     }
 
@@ -675,7 +775,7 @@ private fun HeroKeyStage(
                     modifier = Modifier.padding(top = 12.dp)
                 ) {
                     Text(
-                        text = "Turn On Bluetooth",
+                        text = stringResource(R.string.btn_turn_on_bt),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
@@ -807,18 +907,17 @@ private fun PreflightHealthBanner(
                     )
                 }
                 Text(
-                    text = "Background key ready • All permissions active",
+                    text = stringResource(R.string.preflight_healthy),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color(0xFF6EE7B7)
                 )
             }
         } else {
-            val alertMessage = if (!hasPermissions) {
-                "Nearby devices permission needed for hands-free unlock"
-            } else {
-                "Battery optimization may pause your digital key while locked"
-            }
+            val alertMessage = stringResource(
+                if (!hasPermissions) R.string.preflight_perm_needed
+                else R.string.preflight_battery_needed
+            )
 
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -854,7 +953,7 @@ private fun PreflightHealthBanner(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Fix Now",
+                        text = stringResource(R.string.btn_fix_now),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = ObsidianBg
@@ -932,14 +1031,14 @@ private fun PairVehicleSheetContent(
     }
 
     val (progress, statusLabel, activeStepIndex) = when (pairingState) {
-        PairingState.Idle -> Triple(0f, "Ready to connect", 0)
-        PairingState.ClearingStaleBond -> Triple(0.28f, "Refreshing key cache...", 1)
-        PairingState.Scanning -> Triple(0.52f, "Searching for vehicle...", 2)
+        PairingState.Idle -> Triple(0f, stringResource(R.string.pair_ready), 0)
+        PairingState.ClearingStaleBond -> Triple(0.28f, stringResource(R.string.pair_clearing), 1)
+        PairingState.Scanning -> Triple(0.52f, stringResource(R.string.pair_scanning), 2)
         is PairingState.Connecting, is PairingState.Bonding ->
-            Triple(0.82f, "Securing connection...", 3)
-        is PairingState.Success -> Triple(1.0f, "Complete!", 4)
+            Triple(0.82f, stringResource(R.string.pair_securing), 3)
+        is PairingState.Success -> Triple(1.0f, stringResource(R.string.pair_complete), 4)
         is PairingState.ManualUnpairRequired ->
-            Triple(0.25f, "Action needed in Bluetooth settings", 1)
+            Triple(0.25f, stringResource(R.string.pair_manual_unpair), 1)
         is PairingState.Error -> Triple(0f, pairingState.reason, 0)
     }
 
@@ -958,14 +1057,14 @@ private fun PairVehicleSheetContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Pair Vehicle Key",
+                    text = stringResource(R.string.pair_sheet_title),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Place your vehicle in pairing mode, then tap Start Pairing.",
+                    text = stringResource(R.string.pair_sheet_sub),
                     fontSize = 12.sp,
                     color = TextMuted
                 )
@@ -1005,7 +1104,11 @@ private fun PairVehicleSheetContent(
                         color = if (pairingState is PairingState.Error) FaultRed else Color(0xFFCBD5E1)
                     )
                     Text(
-                        text = if (pairingState is PairingState.Success) "Paired" else "${secondsLeft}s remaining",
+                        text = if (pairingState is PairingState.Success) {
+                            stringResource(R.string.pair_paired_badge)
+                        } else {
+                            stringResource(R.string.pair_seconds_left, secondsLeft)
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = EcoEmerald
@@ -1029,25 +1132,25 @@ private fun PairVehicleSheetContent(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PairStepRow(
                 stepNumber = 1,
-                label = "Clearing old key cache...",
+                label = stringResource(R.string.pair_step_1),
                 isActive = activeStepIndex == 1,
                 isDone = activeStepIndex > 1
             )
             PairStepRow(
                 stepNumber = 2,
-                label = "Searching for your vehicle...",
+                label = stringResource(R.string.pair_step_2),
                 isActive = activeStepIndex == 2,
                 isDone = activeStepIndex > 2
             )
             PairStepRow(
                 stepNumber = 3,
-                label = "Securing key with vehicle...",
+                label = stringResource(R.string.pair_step_3),
                 isActive = activeStepIndex == 3,
                 isDone = activeStepIndex > 3
             )
             PairStepRow(
                 stepNumber = 4,
-                label = "Key paired & ready!",
+                label = stringResource(R.string.pair_step_4),
                 isActive = false,
                 isDone = activeStepIndex == 4
             )
@@ -1061,7 +1164,7 @@ private fun PairVehicleSheetContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Forget '${pairingState.deviceName}' in Bluetooth Settings",
+                    text = stringResource(R.string.pair_forget_btn, pairingState.deviceName),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = PausedAmber
@@ -1082,12 +1185,14 @@ private fun PairVehicleSheetContent(
                 .height(48.dp)
         ) {
             Text(
-                text = when {
-                    !bluetoothOn -> "Turn On Bluetooth First"
-                    !hasPermissions -> "Grant Bluetooth Access"
-                    isBusy -> "Pairing in Progress..."
-                    else -> "Start Pairing"
-                },
+                text = stringResource(
+                    when {
+                        !bluetoothOn -> R.string.btn_bt_first
+                        !hasPermissions -> R.string.btn_grant_bt
+                        isBusy -> R.string.btn_pairing_busy
+                        else -> R.string.btn_start_pairing
+                    }
+                ),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = ObsidianBg
@@ -1167,17 +1272,19 @@ private fun isBluetoothEnabled(context: Context): Boolean {
     return context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 }
 
+private fun isOnVehicleWifiSubnet(context: Context): Boolean = runCatching {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+    val activeNetwork = cm?.activeNetwork
+    val caps = cm?.getNetworkCapabilities(activeNetwork)
+    val isOnWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    val linkProps = cm?.getLinkProperties(activeNetwork)
+    isOnWifi && linkProps?.linkAddresses?.any {
+        it.address.hostAddress?.startsWith("192.168.4.") == true
+    } == true
+}.getOrDefault(false)
+
 private fun openVehicleWifiOrSettings(context: Context) {
-    val isVehicleSubnet = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        val activeNetwork = cm?.activeNetwork
-        val caps = cm?.getNetworkCapabilities(activeNetwork)
-        val isOnWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        val linkProps = cm?.getLinkProperties(activeNetwork)
-        isOnWifi && linkProps?.linkAddresses?.any {
-            it.address.hostAddress?.startsWith("192.168.4.") == true
-        } == true
-    }.getOrDefault(false)
+    val isVehicleSubnet = isOnVehicleWifiSubnet(context)
 
     val intents = if (isVehicleSubnet) {
         listOf(
@@ -1195,7 +1302,7 @@ private fun openVehicleWifiOrSettings(context: Context) {
     for (intent in intents) {
         if (runCatching { context.startActivity(intent) }.isSuccess) return
     }
-    Toast.makeText(context, "Unable to open Wi-Fi settings", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, context.getString(R.string.toast_wifi_error), Toast.LENGTH_SHORT).show()
 }
 
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

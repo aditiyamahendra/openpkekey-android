@@ -23,8 +23,10 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.openpke.key.MainActivity
+import com.openpke.key.R
 import com.openpke.key.data.KeyRepository
 import com.openpke.key.permissions.PermissionHelper
+import com.openpke.key.util.LocaleHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,9 +73,12 @@ class BleKeyService : Service() {
             val modeText = if (isInstant) "Instant Unlock" else "Battery Saver"
             Log.i(TAG, "RPA Beacon started: $modeText")
             KeyRepository.updateBeaconStatus(isActive = true, statusMessage = modeText)
+            val lCtx = LocaleHelper.localizedContext(this@BleKeyService)
             updateNotification(
-                title = "Digital Key Active",
-                subtext = if (isInstant) "Instant unlock ready on approach" else "Ready for hands-free unlock"
+                title = lCtx.getString(R.string.notif_title_active),
+                subtext = lCtx.getString(
+                    if (isInstant) R.string.notif_sub_instant else R.string.notif_sub_saver
+                )
             )
         }
 
@@ -143,13 +148,15 @@ class BleKeyService : Service() {
             ACTION_TOGGLE_PAUSE -> {
                 val nextEnabled = !KeyRepository.uiState.value.keyEnabled
                 KeyRepository.setKeyEnabled(nextEnabled)
+                OpenPkeGattClient.syncKeyPaused(!nextEnabled)
+                val lCtx = LocaleHelper.localizedContext(this)
                 if (nextEnabled) {
                     restartAdvertising()
                 } else {
                     stopAdvertising()
                     updateNotification(
-                        title = "Digital Key Paused",
-                        subtext = "Vehicle will stay locked until resumed"
+                        title = lCtx.getString(R.string.notif_title_paused),
+                        subtext = lCtx.getString(R.string.notif_sub_paused)
                     )
                 }
                 return START_STICKY
@@ -159,6 +166,7 @@ class BleKeyService : Service() {
                 KeyRepository.setFastMode(nextFast)
                 if (!KeyRepository.uiState.value.keyEnabled) {
                     KeyRepository.setKeyEnabled(true)
+                    OpenPkeGattClient.syncKeyPaused(false)
                 }
                 restartAdvertising()
                 return START_STICKY
@@ -170,9 +178,10 @@ class BleKeyService : Service() {
             return START_NOT_STICKY
         }
 
+        val lCtx = LocaleHelper.localizedContext(this)
         val notification = buildNotification(
-            title = "Digital Key Active",
-            subtext = "Ready for hands-free unlock"
+            title = lCtx.getString(R.string.notif_title_active),
+            subtext = lCtx.getString(R.string.notif_sub_saver)
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -281,8 +290,13 @@ class BleKeyService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val pauseLabel = if (state.keyEnabled) "Pause Key" else "Resume Key"
-        val modeLabel = if (state.fastModeEnabled) "Battery Saver" else "Instant Unlock"
+        val lCtx = LocaleHelper.localizedContext(this)
+        val pauseLabel = lCtx.getString(
+            if (state.keyEnabled) R.string.notif_action_pause else R.string.notif_action_resume
+        )
+        val modeLabel = lCtx.getString(
+            if (state.fastModeEnabled) R.string.mode_saver_title else R.string.mode_instant_title
+        )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)

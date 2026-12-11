@@ -1,89 +1,52 @@
-# OpenPKE Key (Android)
+# OpenPKE Key
 
-Dedicated native Kotlin & Jetpack Compose digital car key for **[OpenPKE](https://github.com/aditiyamahendra)** (ESP32-C3 passive keyless entry firmware built with `embassy` + `trouble-host`). Replaces generic BLE utilities like nRF Connect with one-tap Identity Resolving Key (IRK) exchange and 24/7 background Resolvable Private Address (RPA) advertising.
+Android companion app for **OpenPKE**—an ESP32-C3 passive keyless entry (PKE) system for vehicles.
 
----
-
-## How It Works
-
-OpenPKE operates without maintaining an active GATT link during daily driving:
-
-1. **One-Time IRK Exchange (`OpenPkePairer`):**
-   - Evicts any stale local Android bond (`BluetoothDevice::removeBond`) so re-pairing never fails SMP with `Key Missing` after the ESP32-C3 purges bonds from RAM.
-   - Scans for `"OpenPKE Tracker"` (`0x180D`), connects over `TRANSPORT_LE`, completes "Just Works" SMP bonding within OpenPKE's 15-second connection window, waits for NVS flash persistence, and disconnects cleanly.
-2. **Connectionless Passive RPA Beacon (`BleKeyService`):**
-   - Runs a `connectedDevice` Foreground Service broadcasting a lightweight 7-byte non-connectable BLE packet (`ADV_NONCONN_IND` with Flags + `0x180D`).
-   - Uses Android's native RPA MAC rotation derived from the shared 16-byte IRK, allowing the ESP32-C3 passive observer (`active = false`) to resolve proximity and trigger lock/unlock relays via RSSI hysteresis.
-
----
+OpenPKE Key turns your phone into a hands-free proximity key using Bluetooth Low Energy (BLE) Resolvable Private Address (RPA) advertising. Once paired, your vehicle's OpenPKE controller resolves your phone's Identity Resolving Key (IRK) directly from passive advertisements—requiring **zero background GATT connections** during daily driving.
 
 ## Features
 
-- **One-Tap IRK Pairing & Stale-Bond Cleanup:** Automated discovery, bond eviction, and SMP handshake.
-- **24/7 Background Beacon:** Survives screen-off Doze mode (with battery optimization exemption), Bluetooth toggles, and device reboots (`BootReceiver`).
-- **Selectable Beacon Cadence (`ADVERTISE_TX_POWER_HIGH`):**
-  - **Eco Mode (~250 ms):** Battery-saving interval aligned with OpenPKE's `120 ms` parked Eco Scan window.
-  - **Fast Approach Mode (~100 ms):** Low-latency interval matched to OpenPKE's `100 ms` active scan cadence.
-- **Master Key Toggle:** Pause BLE transmissions immediately without erasing the stored IRK.
-- **Android 12–15 Permission & Doze Health Checks:** In-app prompts for `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`, `POST_NOTIFICATIONS`, and unrestricted battery usage.
+- **Hands-Free Passive Proximity:** Broadcasts rotating BLE RPA packets from a lightweight foreground service so your vehicle unlocks as you approach and locks when you walk away.
+- **Master Key Kill-Switch & Cadence Control:** Instantly pause or resume key broadcasting from the main screen or the Android Quick Settings tile, and switch between Eco and Fast Approach advertising rates.
+- **Guided 3-Step Pairing:** Discovers `OpenPKE Tracker` (`0x180D`), clears stale bonds if needed, and completes BLE SMP bonding to share your phone's IRK with the vehicle module.
+- **On-Demand Range & Sensitivity Calibration:** Opens a temporary GATT session *only* while the **Range & Sensitivity** modal sheet is open—showing live vehicle signal strength in **dBm** so you can tune **Unlock** and **Lock** RSSI thresholds—and disconnects automatically when closed.
+- **Bilingual UI (`EN` / `ID`):** Switch between English and Indonesian on the fly in a high-contrast dark cockpit interface built with Jetpack Compose and Material 3.
 
----
+## Requirements
 
-## Project Structure
+- **Android:** Android 10 (API 29) or newer (`targetSdk 35`) with BLE peripheral advertising support.
+- **Vehicle Hardware:** ESP32-C3 controller running **OpenPKE** firmware (`v1.1.0` or later).
+- **Permissions:** Bluetooth (Nearby Devices), Notifications (for the active key service indicator), and unrestricted battery usage so Android does not suspend BLE advertising while the phone is in your pocket.
 
-```text
-app/src/main/
-├── AndroidManifest.xml                   # BLE permissions, connectedDevice service & boot receiver
-└── java/com/openpke/key/
-    ├── OpenPkeApp.kt                     # Application startup & KeyRepository initialization
-    ├── MainActivity.kt                   # Jetpack Compose entry activity
-    ├── ble/
-    │   ├── BleKeyService.kt              # Foreground service managing BluetoothLeAdvertiser
-    │   ├── BootReceiver.kt               # Restarts BLE beacon after ACTION_BOOT_COMPLETED
-    │   └── OpenPkePairer.kt              # Scanner, stale-bond cleaner & SMP bonding state machine
-    ├── data/
-    │   └── KeyRepository.kt              # SharedPreferences persistence & StateFlow UI state
-    ├── permissions/
-    │   └── PermissionHelper.kt           # Runtime permission & Doze exemption helpers
-    └── ui/
-        └── KeyDashboardScreen.kt         # Dark automotive Jetpack Compose UI
-```
+## Installation
 
----
+1. Download the latest signed APK (`OpenPKE-Key-v1.1.0.apk`) from [GitHub Releases](https://github.com/aditiyamahendra/openpkekey-android/releases/latest).
+2. Open the APK on your Android phone and allow installation from your browser or file manager if prompted.
 
-## Building Without Android Studio (CLI + VS Code)
+## Quick Start
 
-### Prerequisites (Ubuntu / Linux)
-- **JDK 21**, **Gradle**, **ADB**, and **`scrcpy`** (optional live screen mirror)
-- **Android Command-Line SDK** (`ANDROID_HOME="$HOME/Android/Sdk"`) with:
-  - `platform-tools`
-  - `platforms;android-36`
-  - `build-tools;36.0.0`
+1. **Grant Permissions:** Launch **OpenPKE Key** and complete the Bluetooth, Notification, and Battery Optimization prompts on the dashboard.
+2. **Pair Vehicle:** Put your OpenPKE ESP32-C3 module into pairing mode, tap **Pair** in the app, and confirm the Android Bluetooth pairing dialog.
+3. **Calibrate Range:** Stand beside your vehicle at your preferred unlock distance, open **Range & Sensitivity**, check the live **RSSI (dBm)** reading, set your **Unlock** and **Lock** thresholds, and close the sheet.
 
-### Build & Install Commands
+## Building from Source
+
+### Prerequisites
+
+- **JDK 17**
+- **Android SDK** (`compileSdk 36`, `minSdk 29`, `targetSdk 35`)
+
+### Build & Test
 
 ```bash
-# Compile debug APK
-./gradlew assembleDebug
+# Run unit tests and build a debug APK
+./gradlew testDebugUnitTest assembleDebug
 
-# Install over USB ADB and launch on connected phone
-./gradlew installDebug && adb shell am start -n com.openpke.key/.MainActivity
-
-# Stream OpenPKE and crash logs
-adb logcat -v time OpenPKE:* AndroidRuntime:E *:S
+# Build an unsigned release APK
+./gradlew assembleRelease
 ```
 
-If using VS Code with the **Task Buttons** extension, preconfigured tasks in `.vscode/tasks.json` provide one-click status bar buttons for **Build APK**, **Flash & Run**, **Mirror** (`scrcpy`), and **Logcat**.
-
----
-
-## Usage
-
-1. Put the ESP32-C3 into pairing mode (automatic on first boot with 0 keys, or via the car's SoftAP dashboard `POST /api/pair/irk`).
-2. Open **OpenPKE Key**, grant Bluetooth and Notification permissions, and tap **Allow Unrestricted Battery**.
-3. Tap **Pair Vehicle** to complete the IRK exchange. Once paired, the **Digital Key** beacon starts automatically in the background.
-
----
+The unsigned release artifact is generated at `app/build/outputs/apk/release/app-release-unsigned.apk` and can be signed with `apksigner` using your release keystore.
 
 ## License
 
